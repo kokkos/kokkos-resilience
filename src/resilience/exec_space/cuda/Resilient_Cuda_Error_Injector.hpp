@@ -91,6 +91,9 @@ auto get_inject_indices_array( const View &view, std::size_t next_inject ){
 template <typename View>	
 void error_injection(View& original, View& copy_0, View& copy_1)
 {
+  if(global_error_settings->error_rate == 0)
+    return;
+  	
   auto access = [](auto *view, auto... idcs) -> decltype (auto)
                 {return view->access(idcs...);};
   size_t total_extent = original.size();
@@ -176,8 +179,9 @@ inline void print_total_error_time() {
 
   static std::mutex global_time_mutex;	
   global_time_mutex.lock();
-  std::cout << "The value of ErrorInjectionTracking::total_error_time.count() is " << ErrorInjectionTracking::total_error_time.count() << " nanoseconds." << std::endl;
-  std::cout << "The total number of errors inserted is " << ErrorInjectionTracking::error_counter << " errors." << std::endl;
+  std::chrono::duration<double> error_seconds = ErrorInjectionTracking::total_error_time;
+  std::cout << std::endl << "Total error injection time: " << error_seconds.count() << " seconds." << std::endl;
+  std::cout << "Total number of errors inserted: " << ErrorInjectionTracking::error_counter << "." << std::endl << std::endl;
   global_time_mutex.unlock();
 
 }

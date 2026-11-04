@@ -132,7 +132,11 @@ Type, typename std::enable_if< std::is_floating_point < Type >::value, void >::t
   CheckDuplicateEquality(const CheckDuplicateEquality& cde) = default;
 
   KOKKOS_INLINE_FUNCTION
-  bool compare(Type a, Type b) const { return (abs(a - b) < 0.00000001); }
+  // This function is customized for molecular dynamics applications	  
+  bool compare(Type a, Type b) const {  
+    Type max = std::max(abs(a),abs(b));    
+    if(max<1e-12){return abs(a - b) < 1e-12;}
+    return (abs(a - b) /max < 1e-6);}
 };
 
 } // namespace KokkosResilience
@@ -144,6 +148,7 @@ struct CombineDuplicatesBase
   // Virtual bool to return success flag
   virtual ~CombineDuplicatesBase() = default;
   virtual void clear() = 0;
+  virtual void cuda_clear() = 0;
   virtual bool execute() = 0;
 #if defined KR_ERROR_INJECTION
   virtual void inject_error() = 0;
@@ -181,6 +186,12 @@ struct CombineDuplicates: public CombineDuplicatesBase
   {
     copy[0] = View ();
     copy[1] = View ();
+//    d_success = Kokkos::View<bool,Kokkos::Cuda>();
+  }
+
+  void cuda_clear() override
+  {
+    d_success = Kokkos::View<bool,Kokkos::Cuda>();
   }
 
   bool execute() override
@@ -449,9 +460,19 @@ inline void clear_duplicates_map() {
   KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map.clear();
 }
 
+inline void finalize_cleanup_duplicates_map() {
+  for(auto&&[key,duplicate]:KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map){
+    duplicate->clear();
+    duplicate->cuda_clear();
+  }
+  KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map.clear();
+}
+
+
 inline void clear_duplicates_cache() {
   for (auto&& combiner : KokkosResilience::ResilientDuplicatesSubscriber::duplicates_cache) {
     combiner.second->clear();
+    combiner.second->cuda_clear();
   }
   KokkosResilience::ResilientDuplicatesSubscriber::duplicates_cache.clear();
 }

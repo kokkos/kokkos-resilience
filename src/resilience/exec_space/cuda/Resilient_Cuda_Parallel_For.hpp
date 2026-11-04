@@ -137,7 +137,9 @@ class ParallelFor< FunctorType
     //std::cout << "Before combine " <<std::endl;
 
     const auto pforcomstart{std::chrono::steady_clock::now()};
+    Kokkos::fence();
     success = KokkosResilience::combine_resilient_duplicates();
+    Kokkos::fence();
     const auto pforcomstop{std::chrono::steady_clock::now()};
     KokkosResilience::combiner_seconds += (std::chrono::duration_cast<std::chrono::nanoseconds>(pforcomstop - pforcomstart));
     //std::cout << "After combine " << std::endl;
