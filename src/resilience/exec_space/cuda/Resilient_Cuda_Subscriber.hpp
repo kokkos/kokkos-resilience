@@ -346,7 +346,7 @@ struct ResilientDuplicatesSubscriber {
       }
     }
 
-    if (inserted || extents_resized) {
+    if (inserted || extents_resized || res.original.span() != original.span() ) {
       res.original = original;
 
       //std::cout << "From Resilience: res type from inserted loop" << typeid(res.original).name() << std::endl;
@@ -357,6 +357,9 @@ struct ResilientDuplicatesSubscriber {
         //std::cout << "From Resilience: res.copy[" << i <<"] type from inserted loop" << typeid(res.copy[i]).name() << std::endl;
 
       }
+    }
+    else{
+      res.original = original;
     }
     return &res;
   }
@@ -425,7 +428,7 @@ struct ResilientDuplicatesSubscriber {
           self = c.copy[c.duplicate_count++];
 	  Kokkos::deep_copy(Kokkos::Cuda(), self, other);
 	}
-	else if(resilient_duplicate_counter==2 & !c.already_copied[c.duplicate_count]){
+	else if(resilient_duplicate_counter==2 && !c.already_copied[c.duplicate_count]){
           assert(resilient_duplicate_counter == 2);		
 	  c.duplicate_count = 1;
           c.already_copied[c.duplicate_count]=true;	
