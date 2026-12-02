@@ -127,8 +127,10 @@ class ParallelFor< FunctorType
     //cudaStreamDestroy(stream);
 
 #if defined KR_ERROR_INJECTION
+    Kokkos::fence();
     const auto start{std::chrono::steady_clock::now()};
     KokkosResilience::inject_error_duplicates();
+    Kokkos::fence();
     const auto stop{std::chrono::steady_clock::now()};
     KokkosResilience::ErrorInjectionTracking::elapsed_seconds = (std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start));
     KokkosResilience::ErrorInjectionTracking::total_error_time += KokkosResilience::ErrorInjectionTracking::elapsed_seconds;
@@ -136,12 +138,12 @@ class ParallelFor< FunctorType
 
     //std::cout << "Before combine " <<std::endl;
 
-    const auto pforcomstart{std::chrono::steady_clock::now()};
     Kokkos::fence();
+    const auto pforcomstart{std::chrono::steady_clock::now()};
     success = KokkosResilience::combine_resilient_duplicates();
     Kokkos::fence();
     const auto pforcomstop{std::chrono::steady_clock::now()};
-    KokkosResilience::combiner_seconds += (std::chrono::duration_cast<std::chrono::nanoseconds>(pforcomstop - pforcomstart));
+    KokkosResilience::CombinerTracking::combiner_seconds += (std::chrono::duration_cast<std::chrono::nanoseconds>(pforcomstop - pforcomstart));
     //std::cout << "After combine " << std::endl;
 
     //std::cout<< "Before clear_duplicates_map" <<std::endl;

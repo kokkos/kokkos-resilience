@@ -81,6 +81,7 @@ class ParallelReduce< CombinedFunctorReducerType
   struct ReduceResultCombinerBase
   {
 
+    virtual ~ReduceResultCombinerBase() = default;	  
 #ifdef KR_TRIPLE_MODULAR_REDUNDANCY	  
     // A pure virtual function, given a functor reference (from the constructor)
     virtual void execute_resilient_reduction( const CombinedFunctorReducerType &f
@@ -156,12 +157,17 @@ class ParallelReduce< CombinedFunctorReducerType
       Kokkos::deep_copy(Kokkos::Cuda(), h_copy0, reducer_copy[0]);
       Kokkos::deep_copy(Kokkos::Cuda(), h_copy1, reducer_copy[1]);
 
+      Kokkos::fence();
+
       if (check_equality.compare(h_copy0(), h_original()))
         return success;
       if (check_equality.compare(h_copy1(), h_original())) 
         return success;
-      if (check_equality.compare(h_copy0(), h_copy1())) // just need 2 that are the same
+      if (check_equality.compare(h_copy0(), h_copy1())){ // just need 2 that are the same
+        h_original() = h_copy0();
+	Kokkos::deep_copy (original, h_original);
         return success;
+      }
         //No match found, all three executions return different number
       success = false;
       return success;
@@ -187,8 +193,10 @@ class ParallelReduce< CombinedFunctorReducerType
     m_combiner->execute_resilient_reduction(m_functor_reducer, m_functor_reducer_0, m_functor_reducer_1, pass_policy);
 
 #if defined KR_ERROR_INJECTION
+    Kokkos::fence();
     const auto start{std::chrono::steady_clock::now()};
     KokkosResilience::inject_error_duplicates();
+    Kokkos::fence();
     const auto stop{std::chrono::steady_clock::now()};
     KokkosResilience::ErrorInjectionTracking::elapsed_seconds = (std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start));
     KokkosResilience::ErrorInjectionTracking::total_error_time += KokkosResilience::ErrorInjectionTracking::elapsed_seconds;
@@ -201,12 +209,12 @@ class ParallelReduce< CombinedFunctorReducerType
       handler(0);
     }
 
-    const auto pforcomstart{std::chrono::steady_clock::now()};
     Kokkos::fence();
+    const auto pforcomstart{std::chrono::steady_clock::now()};
     success = KokkosResilience::combine_resilient_duplicates();
     Kokkos::fence();
     const auto pforcomstop{std::chrono::steady_clock::now()};
-    KokkosResilience::combiner_seconds += (std::chrono::duration_cast<std::chrono::nanoseconds>(pforcomstop - pforcomstart));
+    KokkosResilience::CombinerTracking::combiner_seconds += (std::chrono::duration_cast<std::chrono::nanoseconds>(pforcomstop - pforcomstart));
 
     // Does not clear the cache map, user must clear cache map before Kokkos::finalize()
     KokkosResilience::clear_duplicates_map();

@@ -105,7 +105,9 @@ void error_injection(View& original, View& copy_0, View& copy_1)
   Kokkos::deep_copy(Kokkos::Cuda(), h_original, original);
   Kokkos::deep_copy(Kokkos::Cuda(), h_copy0, copy_0);
   Kokkos::deep_copy(Kokkos::Cuda(), h_copy1, copy_1);
-
+  //above calls are async
+  Kokkos::fence();
+  
 #ifdef KR_TRIPLE_MODULAR_REDUNDANCY
   //Any-dimensional TMR error injector
 

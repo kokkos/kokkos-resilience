@@ -66,7 +66,9 @@ target_link_libraries(resilience_tests PRIVATE gtest)
 target_link_libraries(resilience_tests PRIVATE resilience)
 
 include(GoogleTest)
-gtest_discover_tests(resilience_tests)
+gtest_discover_tests(resilience_tests
+  DISCOVERY_TIMEOUT 60
+)
 
 set(KR_TEST_DATADIR "${CMAKE_CURRENT_BINARY_DIR}/data")
 

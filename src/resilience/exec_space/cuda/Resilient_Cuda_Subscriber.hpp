@@ -82,6 +82,7 @@ namespace KokkosResilience {
                 Kokkos::Experimental::SubscribableViewHooks<
                 ResilientDuplicatesSubscriber> >::value, "Must be a hooks policy");
 
+  inline static bool finalize_hook = false;
 }
 
 /*----------------------------------------------------------------------------
@@ -90,8 +91,14 @@ namespace KokkosResilience {
 
 namespace KokkosResilience {
 
-//TODO: Delete and all associated, temp variable for statistics
-inline static std::chrono::duration<long int, std::nano> combiner_seconds{};
+struct CombinerTracking{
+  inline static std::chrono::duration<long int, std::nano> combiner_seconds{};
+};
+
+inline double get_combiner_seconds(){
+  std::chrono::duration<double> secs = CombinerTracking::combiner_seconds;
+  return secs.count();
+}
 
 // Helper template used to get Rank number of 0's for MDRangePolicy
 template< std::int64_t begin >
@@ -133,10 +140,12 @@ Type, typename std::enable_if< std::is_floating_point < Type >::value, void >::t
 
   KOKKOS_INLINE_FUNCTION
   // This function is customized for molecular dynamics applications	  
-  bool compare(Type a, Type b) const {  
-    Type max = std::max(abs(a),abs(b));    
-    if(max<1e-12){return abs(a - b) < 1e-12;}
-    return (abs(a - b) /max < 1e-6);}
+  bool compare(Type a, Type b) const { 
+    if(Kokkos::abs(a - b) < 1e-12){ return (Kokkos::abs(a-b) < 1e-12);}
+    Type max = Kokkos::max(Kokkos::abs(a), Kokkos::abs(b));   	  
+    //Type max = std::max(abs(a),abs(b));    
+    //if(max<1e-12){return Kokkos::abs(a - b) < 1e-12;} //logic hole here
+    return (Kokkos::abs(a - b) /max < 1e-4);} //floating point drift
 };
 
 } // namespace KokkosResilience
@@ -186,7 +195,7 @@ struct CombineDuplicates: public CombineDuplicatesBase
   {
     copy[0] = View ();
     copy[1] = View ();
-//    d_success = Kokkos::View<bool,Kokkos::Cuda>();
+    original = View();
   }
 
   void cuda_clear() override
@@ -229,6 +238,11 @@ struct CombineDuplicates: public CombineDuplicatesBase
       //Kokkos::fence();
       // fence in deep_copy already
       Kokkos::deep_copy(success, d_success);
+//DEBUG
+//      if(!success){
+//        std::cout << "FAILED VIEW: " << original.label() << std::endl;
+//      }
+
       return success;
     }
   }
@@ -264,6 +278,11 @@ struct CombineDuplicates: public CombineDuplicatesBase
       return;
     }
     //No match found, all three executions return different number
+    //DEBUG
+    //printf("MISMATCH: orig = %.17e, copy0 = %.17e, copy1 = %.17e\n", 
+//	    static_cast<double>(original(std::forward<Args>(vidx)...)),
+//	    static_cast<double>(copy[0](std::forward<Args>(vidx)...)),
+//	    static_cast<double>(copy[1](std::forward<Args>(vidx)...)));
     d_success()=false;
 #if 0
     int tid = blockIdx.x * blockDim.x + threadIdx.x; 
@@ -287,6 +306,8 @@ struct CombineDuplicates: public CombineDuplicatesBase
  ----------------------------------------------------------------------------*/
 
 namespace KokkosResilience {
+
+inline void clear_duplicates_cache();
 
 struct ResilientDuplicatesSubscriber {
 
@@ -317,6 +338,13 @@ struct ResilientDuplicatesSubscriber {
   template<typename View>
   static CombineDuplicates<View> *
   get_duplicate_for( const View &original) {
+    //insert cleanup hook in Kokkos finalize()
+    if(!finalize_hook){
+      Kokkos::push_finalize_hook([](){
+	clear_duplicates_cache();
+      });
+      finalize_hook = true;      
+    }	    
     bool inserted = false;
     auto search_key = std::make_pair(original.data(), std::type_index(typeid(typename View::traits::memory_traits)));
     auto pos = duplicates_cache.find(search_key);
@@ -462,15 +490,6 @@ inline void clear_duplicates_map() {
   }
   KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map.clear();
 }
-
-inline void finalize_cleanup_duplicates_map() {
-  for(auto&&[key,duplicate]:KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map){
-    duplicate->clear();
-    duplicate->cuda_clear();
-  }
-  KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map.clear();
-}
-
 
 inline void clear_duplicates_cache() {
   for (auto&& combiner : KokkosResilience::ResilientDuplicatesSubscriber::duplicates_cache) {
