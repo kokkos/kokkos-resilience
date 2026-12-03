@@ -43,6 +43,7 @@
 
 #include <Kokkos_Core.hpp>
 #include <Kokkos_Macros.hpp>
+#include <vector>
 #if defined(KOKKOS_ENABLE_CUDA)
 
 #include "Resilient_Cuda_Subscriber.hpp"
@@ -68,6 +69,10 @@ struct ErrorInjectionTracking{
 };
 
 #if defined KR_ERROR_INJECTION
+/* Attempting to get coordinates and feed as vector to GPU
+ * iterate over smaller injection kernel instead of so many
+ * deep_copies
+
 // Calculates coordinate formulas from linear iterator
 template< typename View>
 auto get_inject_indices_array( const View &view, std::size_t next_inject ){
@@ -173,6 +178,112 @@ void error_injection(View& original, View& copy_0, View& copy_1)
   }
 #endif //KR_TRIPLE_MODULAR_REDUNDANCY
 }// end inject_error
+
+*/
+
+template <typename ValueType>
+struct InjectionTarget{
+  int copy_index;
+  size_t view_index;
+  ValueType noise_value;
+};
+
+template < typename View, size_t... Ranks>
+KOKKOS_INLINE_FUNCTION
+void apply_injection_at_view_index( const View& view,
+				    size_t view_index,
+				    typename View::value_type noise_value,
+				    std::index_sequence< Ranks... >)
+{
+  constexpr size_t Rank = View::rank();
+  size_t coords[Rank > 0 ? Rank : 1] = {};
+  size_t rem = view_index;
+
+  for(size_t i = 0; i< Rank; i++){
+    coords[i] = rem % view.extent(i);
+    rem /= view.extent(i);
+  }
+  view.access(coords[Ranks]...) = noise_value;
+}	
+
+template < typename View >
+void error_injection(View& original, View& copy_0, View& copy_1)
+{
+  if (global_error_settings -> error_rate == 0) 
+    return;
+
+  using ValueType = typename View::value_type;
+  size_t total_extent = original.size();
+  
+  if (total_extent == 0)
+    return;
+
+#ifdef KR_TRIPLE_MODULAR_REDUNDANCY
+  std::vector < InjectionTarget< ValueType >> targets;
+
+#if defined KR_GEOMETRIC_ERROR_INJECTION
+  while (ErrorInjectionTracking::global_next_inject> total_extent && total_extent !=1)
+  {
+    ErrorInjectionTracking::global_next_inject -= total_extent;
+  }
+  size_t next_inject = ErrorInjectionTracking::global_next_inject;
+
+#elif defined KR_DETERMINISTIC_ERROR_INJECTION
+  size_t next_inject = 0;
+
+#else
+  size_t next_inject = total_extent;
+
+#endif
+
+  for(int j=0; j <=2; j++)
+  {
+    while(next_inject<total_extent)
+    {
+      auto noise = static_cast< ValueType>(ErrorInjectionTracking::random_gen());
+      targets.push_back({j, next_inject, noise});
+      ErrorInjectionTracking::error_counter++;
+
+#if defined KR_GEOMETRIC_ERROR_INJECTION
+      next_inject = global_error_settings->geometric(ErrorInjectionTracking::random_gen) + next_inject + 1;
+    }
+    if (total_extent != 1)
+    {
+      next_inject = next_inject - total_extent;
+    }
+#elif defined KR_DETERMINISTIC_ERROR_INJECTION
+      next_inject++;
+    }
+#else
+    }
+#endif
+  }
+
+  if(targets.empty())
+    return;
+
+  Kokkos::View< InjectionTarget < ValueType>*, 
+  		Kokkos::HostSpace, 
+		Kokkos::MemoryTraits<Kokkos::Unmanaged> 
+		> h_targets(targets.data(), targets.size());
+  Kokkos::View< InjectionTarget <ValueType>*, 
+  		Kokkos::Cuda
+		> d_targets("KR_ErrorTargets", targets.size());
+
+  Kokkos::deep_copy(Kokkos::Cuda(), d_targets, h_targets);
+
+  Kokkos::parallel_for("KR_InjectErrors", Kokkos::RangePolicy< Kokkos::Cuda>(0, targets.size()), KOKKOS_LAMBDA(const size_t idx){
+    auto target = d_targets(idx);
+    auto coord_seq = std::make_index_sequence< View::rank()>{};
+    if (target.copy_index==0)
+      apply_injection_at_view_index(original, target.view_index, target.noise_value, coord_seq);
+    else if(target.copy_index==1)
+      apply_injection_at_view_index(copy_0, target.view_index, target.noise_value, coord_seq);
+    else if(target.copy_index==2)
+      apply_injection_at_view_index(copy_1, target.view_index, target.noise_value, coord_seq);  
+  });
+#endif //KR_TRIPLE_MODULAR_REDUNDANCY
+}
 
 #endif //defined KR_ERROR_INJECTION
 
