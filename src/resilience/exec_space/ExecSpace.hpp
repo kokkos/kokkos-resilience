@@ -42,6 +42,7 @@
 #ifdef KR_ENABLE_OPENMP_EXEC_SPACE
 #include "openMP/Resilient_OpenMP.hpp"
 #include "openMP/Resilient_OpenMP_Parallel_For.hpp"
+#include "openMP/Resilient_OpenMP_Parallel_Reduce.hpp"
 #include "openMP/Resilient_OpenMP_Subscriber.hpp"
 #include "openMP/Resilient_HostSpace.hpp"
 #endif
