@@ -158,7 +158,8 @@ struct CombineDuplicatesBase
   virtual ~CombineDuplicatesBase() = default;
   virtual void clear() = 0;
   virtual void cuda_clear() = 0;
-  virtual bool execute() = 0;
+  //virtual bool execute() = 0;
+  virtual void execute(const Kokkos::View<bool, Kokkos::Cuda>& d_success_in) = 0;
 #if defined KR_ERROR_INJECTION
   virtual void inject_error() = 0;
 #endif
@@ -181,7 +182,8 @@ struct CombineDuplicates: public CombineDuplicatesBase
   View copy[2];
 
   bool success = 0;
-  Kokkos::View <bool, Kokkos::Cuda> d_success{"device_success"};
+  //Kokkos::View <bool, Kokkos::Cuda> d_success{"device_success"};
+  Kokkos::View <bool, Kokkos::Cuda> d_success;
 
   static constexpr size_t rank = View::rank();
 
@@ -203,6 +205,7 @@ struct CombineDuplicates: public CombineDuplicatesBase
     d_success = Kokkos::View<bool,Kokkos::Cuda>();
   }
 
+  /* Revamp to cluster d_success into 1 deep-copy per combiner
   bool execute() override
   {
     success = true;
@@ -244,6 +247,29 @@ struct CombineDuplicates: public CombineDuplicatesBase
 //      }
 
       return success;
+    }
+  }
+*/
+
+  void execute(const Kokkos::View<bool, Kokkos::Cuda> & d_success_in) override
+  {
+    d_success = d_success_in;
+#ifdef KR_DOUBLE_MODULAR_REDUNDANCY
+    if (duplicate_count < 1){
+      Kokkos::abort("Aborted in CombineDuplicates, no duplicate created");
+    }
+#else
+    if (duplicate_count < 2) {
+      Kokkos::abort("Aborted in CombineDuplicates, duplicate_count < 2");
+    }
+#endif
+    else{
+      if constexpr(rank > 1){
+        auto mdrange = make_md_range_policy( original, std::make_index_sequence< rank > {} );
+        Kokkos::parallel_for(mdrange, *this);
+      }else{
+        Kokkos::parallel_for("SubscriberCombiner1D", original.size(), *this);
+      }
     }
   }
 

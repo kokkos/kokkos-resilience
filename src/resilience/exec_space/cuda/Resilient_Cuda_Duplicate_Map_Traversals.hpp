@@ -55,7 +55,7 @@
 #include "Resilient_Cuda_Error_Injector.hpp"
 
 namespace KokkosResilience{
-	
+/* OLD, replace for 1 deep-copy version	
   inline bool combine_resilient_duplicates() {
     bool success = true;
     // Combines all duplicates
@@ -67,6 +67,20 @@ namespace KokkosResilience{
     }
     return success;
   }
+  */
+
+  inline bool combine_resilient_duplicates() {
+    if (KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map.empty())
+      return true;
+    bool success = true;
+    Kokkos::View < bool, Kokkos::Cuda> d_success("device_success");
+    Kokkos::deep_copy(Kokkos::Cuda(),d_success,success);
+    for (auto& [ key, combiner ] : KokkosResilience::ResilientDuplicatesSubscriber::duplicates_map) {
+      combiner->execute(d_success);
+    }
+    Kokkos::deep_copy(Kokkos::Cuda(),success, d_success);
+    return success;
+  }	 
  
 #if defined KR_ERROR_INJECTION  
   inline void inject_error_duplicates() {
