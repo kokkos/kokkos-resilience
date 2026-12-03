@@ -421,6 +421,10 @@ struct ResilientDuplicatesSubscriber {
     if constexpr( std::is_same_v< typename View::non_const_data_type, typename View::data_type > )
     {
       // If view is non-constant and in the parallel loop, cascade the rest of the subscriber
+      //Skip empty views. Kokkos scalars have size 1
+      if (other.data() == nullptr || other.size() == 0)
+	return;
+
       if (resilient_duplicate_counter > 0) {
 	//if(in_resilient_parallel_loop){
 
